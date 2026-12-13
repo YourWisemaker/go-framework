@@ -506,12 +506,13 @@ func (j join) update(ctx context.Context, key any, values db.Values) error {
 // held starts a query of the join rows that the model's relationship
 // holds: every join row of the model, or with a scope, the rows of the
 // related models it keeps. MySQL can't write a table that a subquery of
-// the write reads, so it reads their keys first.
+// the write reads, so it reads their keys first, from the writer so a
+// lagging replica can't leave out or include the wrong rows.
 func (j join) held(ctx context.Context) (*db.Query, error) {
 	if j.scoped == nil {
 		return j.rows(), nil
 	}
-	keys, err := j.scoped.Pluck[any](ctx, j.relatedKey)
+	keys, err := j.scoped.Pluck[any](db.Writer(ctx), j.relatedKey)
 	if err != nil {
 		return nil, err
 	}

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"go.laravel.com/config"
 	"go.laravel.com/db"
 	"go.laravel.com/db/sqlite"
 	"go.laravel.com/event"
@@ -3187,4 +3189,141 @@ func TestRelationshipAggregateQueryShapes(t *testing.T) {
 			t.Errorf("unexpected of_many aggregate values: %+v", aggUsers)
 		}
 	})
+}
+
+func TestManyToManyWritesReadLinksFromTheWriter(t *testing.T) {
+	dir := t.TempDir()
+	writerURL := "sqlite://" + filepath.Join(dir, "writer.sqlite")
+	replicaURL := "sqlite://" + filepath.Join(dir, "replica.sqlite")
+
+	writer, err := db.Open(db.Config{URL: writerURL}, sqlite.Driver)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = writer.Close() })
+
+	replica, err := db.Open(db.Config{URL: replicaURL}, sqlite.Driver)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = replica.Close() })
+
+	b := related(t, writer)
+	related(t, replica)
+
+	writerCtx := writer.Context(t.Context())
+	replicaCtx := replica.Context(t.Context())
+
+	// Both servers start with golang pinned.
+	for _, ctx := range []context.Context{writerCtx, replicaCtx} {
+		if err := model.UpdateJoinRow(ctx, &b.hello, b.golang.ID, db.Values{"pinned": true, "note": "initial"}, "tags"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Only the writer has php attached, golang unpinned, and rust pinned.
+	if err := model.AttachTo(writerCtx, &b.hello, "tags", b.php.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.UpdateJoinRow(writerCtx, &b.hello, b.golang.ID, db.Values{"pinned": false}, "tags"); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.UpdateJoinRow(writerCtx, &b.hello, b.rust.ID, db.Values{"pinned": true, "note": "writer"}, "tags"); err != nil {
+		t.Fatal(err)
+	}
+
+	replicated, err := db.Open(db.Config{
+		URL:       writerURL,
+		ReadHosts: []string{replicaURL},
+		Sticky:    config.StickyAfterWrites,
+	}, sqlite.Driver)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = replicated.Close() })
+
+	// Each call gets a fresh request scope so reads start on the replica.
+	freshRequest := func() context.Context {
+		return db.TrackWrites(replicated.Context(t.Context()))
+	}
+
+	// Ordinary relation reads keep routing to the replica.
+	pinned, err := model.Related[Tag](&b.hello, "pinned_tags").Get(freshRequest())
+	if err != nil || !slices.Equal(names(pinned, tagName), []string{"go"}) {
+		t.Fatalf("ordinary pinned_tags read = %v (%v), want replica's [go]", names(pinned, tagName), err)
+	}
+
+	// Sync reads current links from the writer, detaching php even though the replica doesn't have it yet.
+	changes, err := model.Sync(freshRequest(), &b.hello, "tags", []int64{b.golang.ID, b.rust.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(changes.Detached, []int64{b.php.ID}) || len(changes.Attached) != 0 {
+		t.Fatalf("Sync changes = %+v, want detached=[%d] attached=[]", changes, b.php.ID)
+	}
+
+	// Scoped detach and update must not touch golang, which is unpinned on the writer even though the replica still shows it pinned.
+	detached, err := model.DetachFrom(freshRequest(), &b.hello, "pinned_tags", b.golang.ID)
+	if err != nil || detached != 0 {
+		t.Fatalf("DetachFrom(pinned_tags, golang) = %d (%v), want 0", detached, err)
+	}
+	if err := model.UpdateJoinRow(freshRequest(), &b.hello, b.golang.ID, db.Values{"note": "wrong"}, "pinned_tags"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Scoped update and detach must see rust as pinned on the writer even though the replica still shows it unpinned.
+	if err := model.UpdateJoinRow(freshRequest(), &b.hello, b.rust.ID, db.Values{"note": "updated"}, "pinned_tags"); err != nil {
+		t.Fatal(err)
+	}
+	rustNote, err := db.Table("article_tag").
+		Where("article_id", "=", b.hello.ID).
+		Where("tag_id", "=", b.rust.ID).
+		Value[string](writerCtx, "note")
+	if err != nil || rustNote != "updated" {
+		t.Fatalf("rust note on writer = %q (%v), want updated", rustNote, err)
+	}
+	detached, err = model.DetachFrom(freshRequest(), &b.hello, "pinned_tags", b.rust.ID)
+	if err != nil || detached != 1 {
+		t.Fatalf("DetachFrom(pinned_tags, rust) = %d (%v), want 1", detached, err)
+	}
+
+	type joinRow struct {
+		TagID  int64
+		Pinned bool
+		Note   string
+	}
+	got, err := db.Table("article_tag").
+		Select("tag_id", "pinned", "note").
+		Where("article_id", "=", b.hello.ID).
+		OrderBy("tag_id").
+		Get[joinRow](writerCtx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []joinRow{{TagID: b.golang.ID, Pinned: false, Note: "initial"}}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Fatalf("writer join rows differ (-want +got):\n%s", diff)
+	}
+
+	// Inside a transaction, scoped detach stays on the active transaction and sees uncommitted scope changes.
+	rollback := errors.New("rollback")
+	err = db.Transaction(freshRequest(), func(txCtx context.Context) error {
+		if err := model.UpdateJoinRow(txCtx, &b.hello, b.golang.ID, db.Values{"pinned": true}, "tags"); err != nil {
+			return err
+		}
+		n, err := model.DetachFrom(txCtx, &b.hello, "pinned_tags", b.golang.ID)
+		if err != nil || n != 1 {
+			t.Fatalf("in-tx DetachFrom(pinned_tags, golang) = %d (%v), want 1", n, err)
+		}
+		return rollback
+	})
+	if !errors.Is(err, rollback) {
+		t.Fatalf("Transaction returned %v, want rollback", err)
+	}
+	afterRollback, err := db.Table("article_tag").
+		Where("article_id", "=", b.hello.ID).
+		Count(writerCtx)
+	if err != nil || afterRollback != 1 {
+		t.Fatalf("writer join row count after rollback = %d (%v), want 1", afterRollback, err)
+	}
 }

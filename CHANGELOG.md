@@ -65,6 +65,7 @@ When only one relationship matches, you may omit its name in calls like `model.R
 * `web.Back` and validation redirects ignore unsafe and cross-origin `Referer` headers. [#577](https://github.com/laravel/go-framework/pull/577)
 * Text validation rules read transformed strings. Rules for nested slice items now receive the bound Go value instead of the raw input. [#608](https://github.com/laravel/go-framework/pull/608), [#530](https://github.com/laravel/go-framework/pull/530)
 * `model.Fresh` and `model.Refresh` read from the write connection to avoid stale replicas. Locking queries also use the writer for eager loads and aggregates. [8f10614](https://github.com/laravel/go-framework/commit/8f10614b84ef9f8df6a310d8e7284e7c0009e593)
+* Scoped many-to-many writes (`model.Detach`, `model.DetachFrom`, and `model.UpdateJoinRow`) read matching keys from the write connection to avoid stale replicas.
 * Model writes convert numbers and strings for pointer fields and treat typed nil pointers as nil. [#568](https://github.com/laravel/go-framework/pull/568)
 * Updating a JSON path in a `NULL` column starts with an empty object. PostgreSQL comparisons against numbers and booleans now treat JSON `null` as SQL `NULL`. [a544b78](https://github.com/laravel/go-framework/commit/a544b78e3e85015ae9fe86e0e3b328765a97f4ac), [0d85cdb](https://github.com/laravel/go-framework/commit/0d85cdb687d47dd4cb1aa134fecfe0132671a627)
 * `Count` works on queries with `Having` and no explicit `Select`. [#518](https://github.com/laravel/go-framework/pull/518)
