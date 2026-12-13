@@ -523,6 +523,37 @@ func TestLoginThrottleFollowsTheLoginAndIPAndClearsOnSuccess(t *testing.T) {
 	client.Post(path, login).AssertRedirect("/dashboard")
 }
 
+func TestLoginThrottleIgnoresAccents(t *testing.T) {
+	app := options()
+	base := app.Routes.Web
+	app.Routes.Web = func(route *routing.Router, cfg *config.Config) {
+		base(route, cfg)
+		route.Post("/throttled-login", func(r *web.Request) *web.Response {
+			form, err := r.Validate[login]()
+			if err != nil {
+				return web.Fail(err)
+			}
+			if err := auth.AttemptThrottled(r, form.Email, form.Password, form.Remember, rate.PerMinute(2)); err != nil {
+				return web.Fail(err)
+			}
+
+			return web.Redirect("/dashboard")
+		})
+	}
+	client := laraveltest.New(t, app, laraveltest.RefreshDatabase)
+	client.Freeze()
+	createUser(t, client, "Taylor", "taylor@laravel.com", "secret")
+
+	for _, email := range []string{"tàylor@laravel.com", "TAYLÖR@laravel.com"} {
+		client.Post("/throttled-login", url.Values{"email": {email}, "password": {"wrong"}}).
+			AssertInvalidMessage("email", "These credentials do not match our records.")
+	}
+
+	client.Post("/throttled-login", url.Values{"email": {"taylor@laravel.com"}, "password": {"secret"}}).
+		AssertInvalidMessage("email", "Too many login attempts. Please try again in 30 seconds.")
+	client.Get("/whoami").AssertSee("guest")
+}
+
 func TestAUserWhoFailsToLoadFailsTheRequestRatherThanBecomingAGuest(t *testing.T) {
 	client, _ := newClient(t)
 	createUser(t, client, "Taylor", "taylor@laravel.com", "secret")

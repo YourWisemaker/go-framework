@@ -26,6 +26,7 @@ import (
 	"go.laravel.com/internal/scope"
 	"go.laravel.com/rate"
 	"go.laravel.com/session"
+	"go.laravel.com/str"
 	"go.laravel.com/validation"
 	"go.laravel.com/web"
 )
@@ -160,8 +161,8 @@ func Attempt(r *web.Request, login, password string, remember bool) error {
 }
 
 // AttemptThrottled signs the user in like [Attempt], limiting attempts per
-// login and IP address. The limit ignores case and surrounding whitespace in
-// login. The user provider still receives the original login.
+// login and IP address. The limit ignores case, accents, and surrounding
+// whitespace in login. The user provider still receives the original login.
 //
 //	err := auth.AttemptThrottled(
 //		r,
@@ -486,7 +487,7 @@ func (g *guard[U]) attempt(ctx context.Context, login, password string, remember
 	}
 	var key string
 	if throttle != nil {
-		key = "login:" + strings.ToLower(strings.TrimSpace(login)) + "|" + throttle.ip
+		key = "login:" + strings.ToLower(str.ASCII(strings.TrimSpace(login))) + "|" + throttle.ip
 		if _, err := rate.Attempt(ctx, key, throttle.limit); err != nil {
 			if tooMany, ok := errors.AsType[*rate.TooManyAttemptsError](err); ok {
 				hooks.DispatchReported(ctx, LoginThrottled{Login: login, IP: throttle.ip, RetryAfter: tooMany.RetryAfter})
