@@ -92,6 +92,10 @@ type Driver struct {
 // cfg.Credentials omits static keys, requests are signed with the default AWS
 // credential chain, such as an IAM task or instance role.
 func New(cfg config.SQS, options Options) *Driver {
+	return newDriver(cfg, options, aws.CredentialsFor(cfg.Credentials))
+}
+
+func newDriver(cfg config.SQS, options Options, credentials aws.Provider) *Driver {
 	options.Logger = cmp.Or(options.Logger, slog.Default())
 	options.Client = cmp.Or(options.Client, http.DefaultClient)
 
@@ -99,7 +103,7 @@ func New(cfg config.SQS, options Options) *Driver {
 		cfg:         cfg,
 		endpoint:    strings.TrimRight(cfg.Endpoint, "/"),
 		region:      aws.Region(cfg.Region, cfg.Endpoint),
-		credentials: aws.CredentialsFor(cfg.Credentials),
+		credentials: credentials,
 		options:     options,
 		urls:        map[string]string{},
 	}

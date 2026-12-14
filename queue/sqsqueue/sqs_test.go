@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -501,5 +502,72 @@ func TestMultiHopDelayDoesNotDeliverEarly(t *testing.T) {
 		if got.AvailableAt != target {
 			t.Errorf("envelope AvailableAt = %d, want preserved %d", got.AvailableAt, target)
 		}
+	}
+}
+
+func TestCloudDriverSignsWithPlatformRoleInsteadOfAppAWSKeys(t *testing.T) {
+	ecs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"AccessKeyId":"ASIACLOUDPLATFORM","SecretAccessKey":"platform-secret","Token":"platform-token","Expiration":"2099-01-01T00:00:00Z"}`)
+	}))
+	defer ecs.Close()
+
+	type signedRequest struct {
+		auth  string
+		token string
+	}
+	requests := make(chan signedRequest, 4)
+	sqsServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests <- signedRequest{
+			auth:  r.Header.Get("Authorization"),
+			token: r.Header.Get("X-Amz-Security-Token"),
+		}
+		w.Header().Set("Content-Type", "application/x-amz-json-1.0")
+		fmt.Fprint(w, `{"MessageId":"msg-1"}`)
+	}))
+	defer sqsServer.Close()
+
+	t.Setenv("AWS_ACCESS_KEY_ID", "AKIAAPPKEY")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "app-secret")
+	t.Setenv("AWS_SESSION_TOKEN", "")
+	t.Setenv("AWS_PROFILE", "nonexistent-app-profile")
+	t.Setenv("AWS_CONTAINER_CREDENTIALS_FULL_URI", ecs.URL+"/creds")
+	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
+
+	opts := Options{Logger: slog.New(slog.DiscardHandler)}
+	events := config.Cloud{Events: "unix://" + filepath.Join(t.TempDir(), "cloud-events.sock")}
+	baseSQS := config.SQS{
+		Region:   "us-east-1",
+		Prefix:   "https://sqs.us-east-1.amazonaws.com/123456789012",
+		Endpoint: sqsServer.URL,
+	}
+
+	cloud := NewCloud(baseSQS, events, opts)
+	if err := cloud.Push(t.Context(), "default", []byte(`{"job":"ping"}`), 0); err != nil {
+		t.Fatalf("cloud Push: %v", err)
+	}
+	gotCloud := <-requests
+	if !strings.Contains(gotCloud.auth, "Credential=ASIACLOUDPLATFORM/") || gotCloud.token != "platform-token" {
+		t.Errorf("cloud queue signed with auth=%q token=%q, want platform role credentials", gotCloud.auth, gotCloud.token)
+	}
+
+	staticSQS := baseSQS
+	staticSQS.Credentials = config.AWSCredentials{AccessKeyID: "AKIAEXPLICIT", SecretAccessKey: "explicit-secret"}
+	staticCloud := NewCloud(staticSQS, events, opts)
+	if err := staticCloud.Push(t.Context(), "default", []byte(`{"job":"ping"}`), 0); err != nil {
+		t.Fatalf("static cloud Push: %v", err)
+	}
+	gotStatic := <-requests
+	if !strings.Contains(gotStatic.auth, "Credential=AKIAEXPLICIT/") || gotStatic.token != "" {
+		t.Errorf("cloud queue with explicit keys signed with auth=%q token=%q, want AKIAEXPLICIT", gotStatic.auth, gotStatic.token)
+	}
+
+	regular := New(baseSQS, opts)
+	if err := regular.Push(t.Context(), "default", []byte(`{"job":"ping"}`), 0); err != nil {
+		t.Fatalf("regular sqs Push: %v", err)
+	}
+	gotRegular := <-requests
+	if !strings.Contains(gotRegular.auth, "Credential=AKIAAPPKEY/") || gotRegular.token != "" {
+		t.Errorf("regular sqs queue signed with auth=%q token=%q, want ambient AWS_ACCESS_KEY_ID", gotRegular.auth, gotRegular.token)
 	}
 }
