@@ -195,8 +195,6 @@ if event.HasListeners[events.OrderPlaced](ctx) {
 }
 ```
 
-`HasListeners` counts queued listeners and listeners for interfaces the event implements. If you rely on broadcasting or an event fake, dispatch the event even when `HasListeners` returns `false`.
-
 <a name="failures"></a>
 ### Failures
 
