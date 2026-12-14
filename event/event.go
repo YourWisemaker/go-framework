@@ -25,6 +25,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"sync"
 
 	"go.laravel.com/db"
@@ -43,6 +44,7 @@ type Listener struct {
 	handle          func(ctx context.Context, event any) error
 	atDispatch      bool
 	continueOnError bool
+	builtIn         bool
 	// only, when it isn't nil, narrows the event types the listener
 	// receives, as hooks.OnlyEvents describes.
 	only func(event reflect.Type) bool
@@ -121,12 +123,18 @@ type Dispatcher struct {
 	all  []Listener
 	fake fake.Slot[Fake]
 	// byType holds each event type's listeners, in registration order,
-	// once an event of the type has been dispatched.
+	// once the type has been looked up.
 	byType sync.Map
 }
 
-// New returns a [Dispatcher] configured with the given listeners.
-func New(all []Listener) *Dispatcher {
+// New returns a [Dispatcher] that runs Laravel's built-in listeners before
+// the listeners registered by the application and its packages.
+func New(registered []Listener, builtIn ...Listener) *Dispatcher {
+	all := slices.Concat(builtIn, registered)
+	for i := range builtIn {
+		all[i].builtIn = true
+	}
+
 	return &Dispatcher{all: all}
 }
 
@@ -135,6 +143,21 @@ func New(all []Listener) *Dispatcher {
 // installed. Tests typically install a fake through eventtest.New.
 func (d *Dispatcher) Fake(f Fake) bool {
 	return d.fake.Set(f)
+}
+
+// HasListeners reports whether the application or its packages registered
+// a listener for E, including queued listeners and matching interface listeners.
+// Broadcasting, event fakes, and muting events don't change the result.
+// HasListeners panics if ctx does not carry an application scope.
+func HasListeners[E any](ctx context.Context) bool {
+	d := scope.Get[interface{ Events() *Dispatcher }](ctx, "event.HasListeners").Events()
+	if d == nil {
+		return false
+	}
+
+	return slices.ContainsFunc(d.of(reflect.TypeFor[E]()), func(l Listener) bool {
+		return !l.builtIn
+	})
 }
 
 // Dispatch delivers event to the listeners of the application carried by ctx,

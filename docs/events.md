@@ -187,6 +187,16 @@ func PlaceOrder(ctx context.Context, customer models.User, total int64) (models.
 
 `Dispatch` runs the event's listeners one after another and returns once they've all finished. A handler calls `PlaceOrder` with `r`, which is a `context.Context`, and a [command](console.md) or a job passes the `ctx` it received.
 
+If you need to load an order's line items only for its listeners, you may use `event.HasListeners` to skip the query when no listeners are registered:
+
+```go
+if event.HasListeners[events.OrderPlaced](ctx) {
+	// Load the line items...
+}
+```
+
+`HasListeners` counts queued listeners and listeners for interfaces the event implements. If you rely on broadcasting or an event fake, dispatch the event even when `HasListeners` returns `false`.
+
 <a name="failures"></a>
 ### Failures
 

@@ -496,7 +496,7 @@ func New(options Options) (*App, error) {
 		MaxWait:     cfg.Search.MaxWait,
 		Embedder:    options.SearchEmbedder,
 	})
-	events := event.New(append([]event.Listener{event.Listen(broadcaster.Event).ContinueOnError(), searcher.Listener()}, bind(listeners)...))
+	events := event.New(bind(listeners), event.Listen(broadcaster.Event).ContinueOnError(), searcher.Listener())
 	encrypter, encrypterErr := crypt.New(cfg.App.Key, cfg.App.Cipher, cfg.App.PreviousKeys...)
 	baseConn := conn
 	conn = conn.WithEncrypter(encrypter).WithMorphs(options.Morphs...)

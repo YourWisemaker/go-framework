@@ -65,6 +65,10 @@ func TestAQueuedListenerRunsItsJobOnTheQueue(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = app.Close() })
 
+	if !event.HasListeners[orderPlaced](app.Context(t.Context())) {
+		t.Error("a queued listener should count before the first dispatch")
+	}
+
 	for _, name := range []string{"Taylor", "Skipped", "Failing"} {
 		err := event.Dispatch(app.Context(t.Context()), orderPlaced{OrderID: 42, Name: name})
 		if name == "Failing" && err == nil {
