@@ -160,7 +160,7 @@ revenue, err := db.Table("orders").WhereEq("status", "paid").Sum[numeric.Decimal
 <a name="chunking-and-streaming"></a>
 ### Chunking and streaming
 
-When you need to work through thousands of rows, you don't want them all in memory at once. `ChunkByID` returns an iterator over pages of rows, ordered by an integer key column. Each page starts after the last key of the previous one, so the loop may update or delete the rows it reads. Give the row type in brackets:
+When you need to work through thousands of rows, you don't want them all in memory at once. `ChunkByID` returns an iterator over pages of rows ordered by a unique, non-null key, such as an integer, UUID, ULID, or string. Each page starts after the last key of the previous one, so the loop may update or delete the rows it reads. Give the row type in brackets:
 
 ```go
 type User struct {

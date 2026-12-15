@@ -632,7 +632,7 @@ func TestChunkingByIDSurvivesDeletingTheRowsItReads(t *testing.T) {
 	each(t, func(t *testing.T, conn *db.DB) {
 		ctx := conn.Context(t.Context())
 		users := db.Table("dbtest_users").On(conn)
-		for _, name := range []string{"a", "b", "c", "d", "e"} {
+		for _, name := range []string{"d", "b", "e", "a", "c"} {
 			if err := users.Insert(ctx, db.Values{"name": name, "email": name + "@example.com"}); err != nil {
 				t.Fatal(err)
 			}
@@ -642,7 +642,7 @@ func TestChunkingByIDSurvivesDeletingTheRowsItReads(t *testing.T) {
 		for page, err := range users.Where("email", "like", "%@example.com").ChunkByID[struct {
 			ID   int64
 			Name string
-		}](ctx, 2, "id") {
+		}](ctx, 2, "email") {
 			if err != nil {
 				t.Fatal(err)
 			}
