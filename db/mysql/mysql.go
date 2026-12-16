@@ -107,7 +107,6 @@ func (driver) Open(cfg db.Config) (*sql.DB, db.Dialect, error) {
 	policy := dbpool.Policy{
 		IdleTimeout: cfg.IdleTimeout,
 		MaxLifetime: cfg.MaxLifetime,
-		PingAfter:   time.Minute,
 	}
 	pool := sql.OpenDB(cfg.WrapConnector(connector{Connector: rawConnector, policy: policy}))
 	cfg.Apply(pool)

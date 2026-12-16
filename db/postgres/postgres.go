@@ -20,7 +20,6 @@ import (
 	"io"
 	"math"
 	"syscall"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -54,7 +53,6 @@ func (driver) Open(cfg db.Config) (*sql.DB, db.Dialect, error) {
 	policy := dbpool.Policy{
 		IdleTimeout: cfg.IdleTimeout,
 		MaxLifetime: cfg.MaxLifetime,
-		PingAfter:   time.Second,
 	}
 	opts := []stdlib.OptionOpenDB{
 		stdlib.OptionAfterConnect(encodeExactly),
