@@ -6,8 +6,8 @@ When upgrading across multiple versions, apply each version section between your
 
 ---
 
-<a name="unreleased"></a>
-## Unreleased
+<a name="v0-4-0"></a>
+## v0.4.0
 
 ### Renamed relationship methods and functions
 
@@ -83,7 +83,7 @@ Replace `r.ValidateInInto(bag, &form, rules...)` with `r.ValidateIntoBag(bag, &f
 
 Replace `r.OnFinish(fn)` with [`r.AfterResponse(fn)`](context.md#running-work-after-the-response) for quick cleanup that runs after the HTTP response is flushed. Use [`laravel.OnFinish`](context.md#finish-callbacks) or `laravel.OnFinishFor` when you need a context-aware finish callback that runs before the response is sent or across commands, jobs, and scheduled tasks.
 
-<a name="unreleased-behavioral-changes"></a>
+<a name="v0-4-0-behavioral-changes"></a>
 ### Behavioral changes and optional cleanups
 
 <a name="tracking-loaded-relationships"></a>

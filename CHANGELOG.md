@@ -1,6 +1,8 @@
 # Laravel Go Changelog
 
-## [Unreleased](https://github.com/laravel/go-framework/compare/v0.3.0...0.x)
+## [Unreleased](https://github.com/laravel/go-framework/compare/v0.4.0...0.x)
+
+## [v0.4.0](https://github.com/laravel/go-framework/compare/v0.3.0...v0.4.0) - 2026-12-16
 
 ### Unique jobs
 
@@ -59,7 +61,7 @@ When only one relationship matches, you may omit its name in calls like `model.R
 
 * `r.OnFinish` on `*web.Request` is renamed to [`r.AfterResponse`](docs/context.md#running-work-after-the-response) to distinguish post-send cleanup from [`laravel.OnFinish`](docs/context.md#finish-callbacks).
 * [Attach and detach models](docs/model-relationships.md#attaching-and-syncing-join-rows) without naming the relationship, as in `model.Attach(r, &post, tag)` or `factories.Post.Attach(tags...)`. For IDs or multiple matching relationships, use `AttachTo`, `AttachMissingTo`, or `DetachFrom`. `AttachWith`, `AttachMissingWith`, and `UpdateJoinRow` take the name last. [Check calls with string IDs even if they compile.](docs/upgrade.md#attaching-and-detaching-models)
-* Relationship callbacks now use a `Where` suffix, such as `HasWhere` and `WithWhere`. Move explicit relationship names to the last argument in model writes, parent filters, and factory calls. Rename `r.ValidateInInto` to `r.ValidateIntoBag`. The [upgrade guide](docs/upgrade.md#unreleased) lists each affected call. [#663](https://github.com/laravel/go-framework/pull/663)
+* Relationship callbacks now use a `Where` suffix, such as `HasWhere` and `WithWhere`. Move explicit relationship names to the last argument in model writes, parent filters, and factory calls. Rename `r.ValidateInInto` to `r.ValidateIntoBag`. The [upgrade guide](docs/upgrade.md#v0-4-0) lists each affected call. [#663](https://github.com/laravel/go-framework/pull/663)
 * For models that embed `model.Model`, `LoadMissing` skips relationships that returned no match, and `Refresh` reloads them. With `json:"editor,omitzero"`, `web.JSON` and Inertia omit an unloaded editor but return `"editor": null` when no editor matched. `model.Is` also compares database connections. [#661](https://github.com/laravel/go-framework/pull/661)
 * Password resets now look up users by email even when they sign in with a username. [Custom user providers](docs/authentication.md#finding-users-yourself) must implement `FindByEmail`. [#610](https://github.com/laravel/go-framework/pull/610)
 * `model.FirstOrCreate` and `model.UpdateOrCreate` return an error without lookup attributes. `UpdateOrInsert` requires lookup attributes or a `Where` condition to prevent updating every row. [4d43c4d](https://github.com/laravel/go-framework/commit/4d43c4d8340b16e5324448eedeb77d27b785ec8e)
