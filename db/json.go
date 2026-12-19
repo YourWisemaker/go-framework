@@ -377,22 +377,15 @@ func (q *Query) WhereJSONLength(column, operator string, length int) *Query {
 func (d Dialect) jsonAssignment(column string, writes []jsonWrite) (string, []any, error) {
 	var args []any
 	var sb strings.Builder
+	objects := parentObjects(writes)
 	switch d {
 	case Postgres:
-		sb.WriteString(strings.Repeat("jsonb_set(", len(writes)) + "coalesce(" + d.Quote(column) + "::jsonb, '{}'::jsonb)")
+		sb.WriteString(strings.Repeat("jsonb_set(", len(objects)+len(writes)) + "coalesce(" + d.Quote(column) + "::jsonb, '{}'::jsonb)")
+		for _, steps := range objects {
+			sb.WriteString(", " + postgresPath(steps) + ", coalesce(" + d.Quote(column) + "::jsonb #> " + postgresPath(steps) + ", '{}'::jsonb))")
+		}
 		for _, w := range writes {
-			sb.WriteString(", '{")
-			for i, step := range w.steps {
-				if i > 0 {
-					sb.WriteString(",")
-				}
-				if step.key == "" {
-					sb.WriteString(strconv.Itoa(step.index))
-				} else {
-					sb.WriteString(`"` + step.key + `"`)
-				}
-			}
-			sb.WriteString("}', ")
+			sb.WriteString(", " + postgresPath(w.steps) + ", ")
 			value, more, err := jsonValue(w.value, "?", "to_jsonb(", ")")
 			if err != nil {
 				return "", nil, err
@@ -405,7 +398,15 @@ func (d Dialect) jsonAssignment(column string, writes []jsonWrite) (string, []an
 		if d == SQLite {
 			empty, placeholder = "'{}'", "json(?)"
 		}
-		sb.WriteString("json_set(coalesce(" + d.Quote(column) + ", " + empty + ")")
+		document := "coalesce(" + d.Quote(column) + ", " + empty + ")"
+		if len(objects) > 0 {
+			document = "json_insert(" + document
+			for _, steps := range objects {
+				document += ", " + pathLiteral(steps) + ", json_object()"
+			}
+			document += ")"
+		}
+		sb.WriteString("json_set(" + document)
 		for _, w := range writes {
 			sb.WriteString(", " + pathLiteral(w.steps) + ", ")
 			value, more, err := jsonValue(w.value, placeholder, "", "")
@@ -419,6 +420,44 @@ func (d Dialect) jsonAssignment(column string, writes []jsonWrite) (string, []an
 	}
 
 	return d.Quote(column) + " = " + sb.String(), args, nil
+}
+
+// parentObjects returns the paths of the objects that writes set keys in,
+// each after its own parent, so an update can create the missing ones:
+// jsonb_set and json_set create only a path's last key.
+func parentObjects(writes []jsonWrite) [][]jsonStep {
+	var objects [][]jsonStep
+	seen := map[string]bool{}
+	for _, w := range writes {
+		for i := 1; i < len(w.steps); i++ {
+			if w.steps[i].key == "" || seen[pathLiteral(w.steps[:i])] {
+				continue
+			}
+			seen[pathLiteral(w.steps[:i])] = true
+			objects = append(objects, w.steps[:i])
+		}
+	}
+
+	return objects
+}
+
+// postgresPath writes a PostgreSQL text[] path, such as '{"languages",0}'.
+func postgresPath(steps []jsonStep) string {
+	var sb strings.Builder
+	sb.WriteString("'{")
+	for i, step := range steps {
+		if i > 0 {
+			sb.WriteString(",")
+		}
+		if step.key == "" {
+			sb.WriteString(strconv.Itoa(step.index))
+		} else {
+			sb.WriteString(`"` + step.key + `"`)
+		}
+	}
+	sb.WriteString("}'")
+
+	return sb.String()
 }
 
 // A jsonWrite is a value an update writes at a path in a JSON column.

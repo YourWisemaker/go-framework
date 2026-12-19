@@ -419,6 +419,44 @@ func TestJSONPathsReadCompareAndWriteDocuments(t *testing.T) {
 	})
 }
 
+func TestUpdatingANestedJSONPathCreatesItsMissingObjects(t *testing.T) {
+	eachDatabase(t, func(t *testing.T, conn *db.DB) {
+		ctx := conn.Context(t.Context())
+		create(t, conn, "dbtest_nested_settings", func(table *db.Blueprint) {
+			table.ID()
+			table.String("name")
+			table.JSON("options").Nullable()
+		})
+		settings := db.Table("dbtest_nested_settings").On(conn)
+		err := settings.Insert(ctx,
+			db.Values{"name": "taylor", "options": `{"language": "en", "notifications": {"push": true}}`},
+			db.Values{"name": "abigail", "options": `{"language": "fr"}`},
+			db.Values{"name": "null", "options": nil},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		n, err := settings.Update(ctx, db.Values{"options->notifications->email": true, "options->notifications->sms": false})
+		if err != nil || n != 3 {
+			t.Fatalf("Update matched %d (%v), want 3", n, err)
+		}
+		got, err := settings.Where("options->notifications->email", "=", true).Where("options->notifications->sms", "=", false).OrderBy("id").Pluck[string](ctx, "name")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if diff := cmp.Diff([]string{"taylor", "abigail", "null"}, got); diff != "" {
+			t.Errorf("rows holding the nested keys differ (-want +got):\n%s", diff)
+		}
+		if language, err := settings.Where("name", "=", "taylor").Value[string](ctx, "options->language"); err != nil || language != "en" {
+			t.Errorf("language = %q (%v), want en kept", language, err)
+		}
+		if push, err := settings.Where("options->notifications->push", "=", true).Pluck[string](ctx, "name"); err != nil || !slices.Equal(push, []string{"taylor"}) {
+			t.Errorf("push kept for %v (%v), want [taylor]", push, err)
+		}
+	})
+}
+
 func TestJSONNullReadsAsNullOnEveryDatabase(t *testing.T) {
 	eachDatabase(t, func(t *testing.T, conn *db.DB) {
 		ctx := conn.Context(t.Context())
