@@ -706,8 +706,9 @@ func UpdateOrCreate[T any](ctx context.Context, attributes, values db.Values) (m
 //
 // Pass update to choose which columns are overwritten on conflict; when update
 // is empty, Upsert updates every column except ID, created_at, and unique
-// columns. Zero IDs and zero db:",default" fields are omitted when zero across
-// all models, and timestamps are populated automatically.
+// columns. A model with a zero ID gets one from the database, zero
+// db:",default" fields are omitted when zero across all models, and timestamps
+// are populated automatically.
 func Upsert[T any](ctx context.Context, models []T, unique []string, update ...string) (int64, error) {
 	s := writeSchema[T]("Upsert")
 	for _, column := range slices.Concat(unique, update) {
@@ -717,7 +718,7 @@ func Upsert[T any](ctx context.Context, models []T, unique []string, update ...s
 		return 0, nil
 	}
 
-	columns, rows := rowsOf(ctx, s, models)
+	columns, groups := rowsOf(ctx, s, models)
 	if len(update) == 0 {
 		update = []string{}
 		for _, f := range columns {
@@ -730,7 +731,22 @@ func Upsert[T any](ctx context.Context, models []T, unique []string, update ...s
 		update = append(slices.Clip(update), s.updatedAt.Column)
 	}
 
-	return db.Table(s.table).Upsert(ctx, rows, unique, update)
+	if len(groups) == 1 {
+		return db.Table(s.table).Upsert(ctx, groups[0], unique, update)
+	}
+
+	return db.TransactionValue(ctx, func(ctx context.Context) (int64, error) {
+		var affected int64
+		for _, rows := range groups {
+			n, err := db.Table(s.table).Upsert(ctx, rows, unique, update)
+			if err != nil {
+				return 0, err
+			}
+			affected += n
+		}
+
+		return affected, nil
+	})
 }
 
 // InsertMany bulk-inserts models using multi-row INSERT statements inside a
@@ -739,22 +755,25 @@ func Upsert[T any](ctx context.Context, models []T, unique []string, update ...s
 //	err := model.InsertMany(ctx, comments)
 //
 // InsertMany skips hooks and events and leaves models unmodified (their IDs
-// remain zero). Unset timestamps are set to the current time, zero IDs and
-// zero db:",default" fields are omitted when zero across all models, and
-// batches stay under 30,000 bound parameters per statement.
+// remain zero). Unset timestamps are set to the current time, a model with a
+// zero ID gets one from the database, zero db:",default" fields are omitted
+// when zero across all models, and batches stay under 30,000 bound parameters
+// per statement.
 func InsertMany[T any](ctx context.Context, models []T) error {
 	s := writeSchema[T]("InsertMany")
 	if len(models) == 0 {
 		return nil
 	}
 
-	columns, rows := rowsOf(ctx, s, models)
+	columns, groups := rowsOf(ctx, s, models)
 	size := max(1, maxBindings/max(1, len(columns)))
 
 	return db.Transaction(ctx, func(ctx context.Context) error {
-		for chunk := range slices.Chunk(rows, size) {
-			if err := db.Table(s.table).Insert(ctx, chunk...); err != nil {
-				return err
+		for _, rows := range groups {
+			for chunk := range slices.Chunk(rows, size) {
+				if err := db.Table(s.table).Insert(ctx, chunk...); err != nil {
+					return err
+				}
 			}
 		}
 
@@ -767,9 +786,12 @@ func InsertMany[T any](ctx context.Context, models []T) error {
 const maxBindings = 30_000
 
 // rowsOf returns the rows that insert the models, with their timestamps
-// set unless they're set, and the columns that every row has. The ID and
-// the db:",default" fields are left out when they're zero in every model.
-func rowsOf[T any](ctx context.Context, s *schema, models []T) ([]field, []db.Values) {
+// set unless they're set, and the columns that the rows have. The
+// db:",default" fields are left out when they're zero in every model. A
+// zero ID is left out of its row, so the rows come in up to two groups that
+// each insert in statements of their own: those with an ID, and those
+// without.
+func rowsOf[T any](ctx context.Context, s *schema, models []T) ([]field, [][]db.Values) {
 	at := stampTime(ctx)
 	stamped := make([]reflect.Value, len(models))
 	for i := range models {
@@ -793,15 +815,21 @@ func rowsOf[T any](ctx context.Context, s *schema, models []T) ([]field, []db.Va
 		}
 	}
 
-	rows := make([]db.Values, len(stamped))
-	for i, v := range stamped {
-		rows[i] = db.Values{}
+	var keyed, unkeyed []db.Values
+	for _, v := range stamped {
+		row := db.Values{}
 		for _, f := range columns {
-			rows[i][f.Column] = f.Value(v).Interface()
+			row[f.Column] = f.Value(v).Interface()
+		}
+		if s.key.Value(v).IsZero() {
+			delete(row, s.key.Column)
+			unkeyed = append(unkeyed, row)
+		} else {
+			keyed = append(keyed, row)
 		}
 	}
 
-	return columns, rows
+	return columns, slices.DeleteFunc([][]db.Values{keyed, unkeyed}, func(rows []db.Values) bool { return len(rows) == 0 })
 }
 
 // requireID returns an error for a model without an ID, which has no row

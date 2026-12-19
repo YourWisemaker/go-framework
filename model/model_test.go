@@ -1167,6 +1167,39 @@ func TestUpsertInsertsAndUpdatesByUniqueColumns(t *testing.T) {
 	})
 }
 
+func TestUpsertGivesNewModelsAGeneratedIDBesideExistingOnes(t *testing.T) {
+	each(t, func(t *testing.T, conn *db.DB) {
+		ctx := conn.Context(t.Context())
+		hello := find(t, conn, "hello")
+		hello.Title = "Hello again"
+
+		if _, err := model.Upsert(ctx, []Post{hello, {Title: "New", Slug: "new"}}, []string{"slug"}); err != nil {
+			t.Fatal(err)
+		}
+
+		if created := find(t, conn, "new"); created.ID == 0 {
+			t.Errorf("the new post was stored with ID 0, want a generated ID")
+		}
+		if _, err := model.Upsert(ctx, []Post{hello, {Title: "Newer", Slug: "newer"}}, []string{"slug"}); err != nil {
+			t.Errorf("a second upsert with a new post failed: %v", err)
+		}
+	})
+}
+
+func TestInsertManyGivesModelsWithoutAnIDAGeneratedOne(t *testing.T) {
+	each(t, func(t *testing.T, conn *db.DB) {
+		ctx := conn.Context(t.Context())
+
+		if err := model.InsertMany(ctx, []Post{{ID: 10, Title: "Fixed", Slug: "fixed"}, {Title: "Generated", Slug: "generated"}}); err != nil {
+			t.Fatal(err)
+		}
+
+		if generated := find(t, conn, "generated"); generated.ID == 0 {
+			t.Errorf("the post without an ID was stored with ID 0, want a generated ID")
+		}
+	})
+}
+
 type BlogPost struct{ ID int64 }
 
 type Category struct{ ID int64 }
