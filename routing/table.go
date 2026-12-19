@@ -255,7 +255,7 @@ func (route *Route) pipeline() web.Handler {
 
 		return route.handler(r)
 	})
-	handler = route.constrained(route.within(handler.Through(route.stack()...)))
+	handler = route.within(handler.Through(route.stack()...))
 	info := route.info()
 	hasLimits := route.limits != (web.Limits{})
 	heads := route.heads
@@ -332,11 +332,15 @@ type hostMatch struct {
 }
 
 func (m hostMatch) serve(r *web.Request, handler web.Handler) *web.Response {
+	m.setParams(r)
+
+	return handler(r)
+}
+
+func (m hostMatch) setParams(r *web.Request) {
 	for i := 0; i < len(m.params); i += 2 {
 		r.SetPathValue(m.params[i], m.params[i+1])
 	}
-
-	return handler(r)
 }
 
 func (d *dispatcher) dispatch(r *web.Request) *web.Response {
@@ -354,10 +358,19 @@ func (d *dispatcher) dispatch(r *web.Request) *web.Response {
 
 	var allowed []string
 	asJSON := false
+	// A route whose constraints refuse the request's values leaves it
+	// unmatched, and a 404 keeps that route's JSON errors.
+	var declined *match
 	for _, host := range hosts {
 		matched, methods := find(host.mux, r.Request)
 		if matched != nil {
-			return host.serve(r, matched.handler)
+			host.setParams(r)
+			if matched.route.fits(r) {
+				return matched.handler(r)
+			}
+			declined = matched
+
+			continue
 		}
 		if len(methods) > 0 {
 			allowed = append(allowed, methods...)
@@ -395,6 +408,9 @@ func (d *dispatcher) dispatch(r *web.Request) *web.Response {
 		}
 
 		return host.serve(r, matched.handler)
+	}
+	if declined != nil {
+		r.SetRoute(web.Route{JSON: declined.route.json})
 	}
 
 	return web.Abort(http.StatusNotFound)

@@ -3,7 +3,6 @@ package routing
 import (
 	"fmt"
 	"maps"
-	"net/http"
 	"regexp"
 	"slices"
 	"strings"
@@ -16,9 +15,10 @@ import (
 //
 //	route.Get("/users/{user}", users.Show).Where("user", routing.Number)
 //
-// When a parameter fails its constraint, the router responds with 404 Not
-// Found before running the route's middleware or handler. Omitted optional
-// parameters are not checked.
+// When a parameter fails its constraint, the route doesn't match, so the
+// request goes on to other domains' routes, public files and fallbacks, or is
+// a 404 Not Found. The route's middleware and handler don't run. Omitted
+// optional parameters are not checked.
 type Constraint func(value string) bool
 
 // Number matches non-empty ASCII digit strings, such as "42".
@@ -150,23 +150,17 @@ func (route *Route) checkWheres(params []string) error {
 	return nil
 }
 
-// constrained returns handler behind the route's constraints, or handler
-// itself when it has none. The constraints run before the route's
-// middleware, so a value that doesn't fit is a 404 as an unknown path is.
-func (route *Route) constrained(handler web.Handler) web.Handler {
-	if len(route.wheres) == 0 {
-		return handler
-	}
-
-	return func(r *web.Request) *web.Response {
-		for name, fits := range route.wheres {
-			if value := r.PathValue(name); value != "" && !fits(value) {
-				return web.Abort(http.StatusNotFound)
-			}
+// fits reports whether r's parameters pass the route's constraints. The
+// dispatcher checks them before the route's middleware, so a value that
+// doesn't fit leaves the request unmatched, as an unknown path is.
+func (route *Route) fits(r *web.Request) bool {
+	for name, fits := range route.wheres {
+		if value := r.PathValue(name); value != "" && !fits(value) {
+			return false
 		}
-
-		return handler(r)
 	}
+
+	return true
 }
 
 // every reports whether value is non-empty and accepts holds for each of its

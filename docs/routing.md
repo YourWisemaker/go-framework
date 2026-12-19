@@ -297,7 +297,7 @@ import "go.laravel.com/routing"
 route.Get("/users/{user}", users.Show).Where("user", routing.Number)
 ```
 
-A request whose parameter doesn't fit gets a `404`, before the route's middleware and handler run. An optional parameter that the request leaves out isn't checked. These are the constraints the `routing` package provides:
+A request whose parameter doesn't fit doesn't match the route, so the route's middleware and handler don't run. The request goes on to routes without a domain, public files and [fallback routes](#fallback-routes) as an unknown path would, and is otherwise a `404`. An optional parameter that the request leaves out isn't checked. These are the constraints the `routing` package provides:
 
 | Constraint | Accepts |
 | --- | --- |

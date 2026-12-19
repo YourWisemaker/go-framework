@@ -762,6 +762,44 @@ func TestConstraintsAnswerValuesThatDontFitWithA404(t *testing.T) {
 	on("acme1.example.com").AssertNotFound()
 }
 
+func TestAValueThatDoesntFitGoesOnAsAnUnknownPath(t *testing.T) {
+	public := t.TempDir()
+	if err := os.WriteFile(filepath.Join(public, "robots.txt"), []byte("robots file"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	router := routing.New()
+	router.Static(public)
+	router.Domain("{account}.example.com").Where("account", routing.Matches(`[a-z]+-co`)).Get("/", say("tenant", "account"))
+	router.Get("/", say("home"))
+	router.Get("/{page}", say("page", "page")).Where("page", routing.In("about", "pricing"))
+	router.Get("/posts/{post}", say("post", "post")).Where("post", routing.Number)
+	router.Fallback(say("fallback"))
+	handler, err := router.Handler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := kernel(handler, router)
+	k.Public = public
+	client := webtest.New(t, k)
+	on := func(host string) *webtest.Response {
+		request, _ := http.NewRequest(http.MethodGet, "http://"+host+"/", nil)
+
+		return client.Do(request)
+	}
+
+	on("acme-co.example.com").AssertSee("tenant account=acme-co")
+	on("www.example.com").AssertOK().AssertSee("home")
+	client.Get("/about").AssertSee("page page=about")
+	client.Get("/robots.txt").AssertOK().AssertSee("robots file")
+	client.Get("/posts/7").AssertSee("post post=7")
+	client.Get("/posts/abc").AssertOK().AssertSee("fallback")
+
+	api := serve(t, func(route *routing.Router) {
+		route.Prefix("/api").JSON().Get("/users/{user}", say("user", "user")).Where("user", routing.Number)
+	})
+	api.Get("/api/users/abc").AssertNotFound().AssertHeader("Content-Type", "application/json")
+}
+
 func TestAConstraintOnAMissingParameterStopsTheApplication(t *testing.T) {
 	router := routing.New()
 	router.Get("/users/{user}", say("user")).Where("id", routing.Number)
