@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"go.laravel.com/db"
+	"go.laravel.com/internal/queryarg"
 )
 
 // A relation is a relationship field of a model, which a model tag
@@ -989,15 +990,37 @@ func (s *schema) hasCount(q *db.Query, path []string, operator string, count int
 		return q.WhereExists(existsSubquery(local, keyed))
 	}
 
+	rows, key, _ := r.aggregatedRows(s, related, sub.WhereNotNull(k.remote), "*")
+	counted := rows.GroupBy(key)
 	// A model without related rows has none in the subquery's groups, so
 	// when zero compares, the condition keeps the models outside the groups
 	// whose count doesn't.
 	if !compareCount(0, operator, count) {
-		return q.WhereIn(local, sub.Reselect(k.remote).WhereNotNull(k.remote).GroupBy(k.remote).HavingRaw("count(*) "+operator+" ?", count).Reorder())
+		return q.WhereIn(local, counted.Select(key).HavingRaw("count(*) "+operator+" ?", count))
 	}
-	failing := keyed.WhereNotNull(k.remote).GroupBy(k.remote).HavingRaw("count(*) "+counts[operator]+" ?", count)
+	failing := counted.Select(key+" as laravel_key").HavingRaw("count(*) "+counts[operator]+" ?", count)
 
 	return q.WhereNotExists(existsSubquery(local, failing))
+}
+
+// aggregatedRows returns a query of q's rows, the related rows of r, for an
+// aggregate of column to read, with the key to group them by, which matches
+// each row with its parent, and the name the rows give column. The rows of a
+// distinct q come from a subquery, so the aggregate reads each one once.
+func (r *relation) aggregatedRows(parent, related *schema, q *db.Query, column string) (rows *db.Query, key, value string) {
+	remote := r.keys(parent, related).remote
+	if !queryarg.Distinct(q) {
+		return q.Reselect().Reorder(), remote, column
+	}
+
+	columns := []string{related.table + "." + related.key.Column, remote + " as laravel_parent"}
+	columns = append(columns, r.columns(parent, related)[len(related.columns):]...)
+	if column != "*" {
+		columns = append(columns, column+" as laravel_value")
+		column = "laravel_value"
+	}
+
+	return db.TableSub(q.Reselect(columns...).Reorder(), "laravel_related"), "laravel_parent", column
 }
 
 // OrderByCount sorts models by their related row count on relation in
@@ -1090,11 +1113,8 @@ func (b *Builder[T]) orderByAggregate(relation, fn, column, direction string) *B
 		alias += "_" + column
 		operand = related.column(column)
 	}
-	aggregates := r.rows(s, related, nil).
-		Select(k.remote+" as laravel_parent", fn+"("+operand+") as laravel_aggregate").
-		WhereNotNull(k.remote).
-		GroupBy(k.remote).
-		Reorder()
+	rows, key, operand := r.aggregatedRows(s, related, r.rows(s, related, nil).WhereNotNull(k.remote), operand)
+	aggregates := rows.Select(key+" as laravel_parent", fn+"("+operand+") as laravel_aggregate").GroupBy(key)
 	q := b.query.LeftJoinSub(aggregates, alias, alias+".laravel_parent", "=", s.table+"."+k.local)
 
 	value := alias + ".laravel_aggregate"
