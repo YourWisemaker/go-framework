@@ -1,6 +1,12 @@
 # Laravel Go Changelog
 
-## [Unreleased](https://github.com/laravel/go-framework/compare/v0.4.0...0.x)
+## [Unreleased](https://github.com/laravel/go-framework/compare/v0.5.0...0.x)
+
+## [v0.5.0](https://github.com/laravel/go-framework/compare/v0.4.0...v0.5.0) - 2026-12-22
+
+### AI SDK
+
+You can now [build with AI models](docs/ai.md) in Laravel. Generate and stream text, give models tools to call, create embeddings, classify content, and work with images and audio. Vector queries such as `WhereVectorSimilarTo` also accept plain text, and Laravel generates the embedding for you. [#741](https://github.com/laravel/go-framework/pull/741)
 
 ### Localization
 
