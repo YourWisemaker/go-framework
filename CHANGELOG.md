@@ -2,6 +2,10 @@
 
 ## [Unreleased](https://github.com/laravel/go-framework/compare/v0.5.0...0.x)
 
+### Fixed
+
+* `model.Update` now keeps an explicit `updated_at` value even when it equals the value the model already holds, instead of replacing it with the current time.
+
 ## [v0.5.0](https://github.com/laravel/go-framework/compare/v0.4.0...v0.5.0) - 2026-12-22
 
 ### AI SDK
