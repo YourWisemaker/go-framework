@@ -1086,6 +1086,8 @@ func newMiddleware(cfg *config.Config, conn *db.DB, connections map[string]*db.D
 	if change != nil {
 		change(m, cfg)
 	}
+	m.Web = orderWebMiddleware(m.Web)
+
 	// An unknown driver is fine once the app has replaced StartSession
 	// with one that has its own store.
 	if !keepsCookieSessions(m) {
@@ -1093,6 +1095,29 @@ func newMiddleware(cfg *config.Config, conn *db.DB, connections map[string]*db.D
 	}
 
 	return m, err
+}
+
+// Choose the writer as soon as the session is available, before authentication loads the user.
+func orderWebMiddleware(stack web.Stack) web.Stack {
+	var reads web.Stack
+	ordered := make(web.Stack, 0, len(stack))
+	afterSession := 0
+	for _, m := range stack {
+		switch m.(type) {
+		case middleware.PreventStaleDatabaseReads, *middleware.PreventStaleDatabaseReads:
+			reads = append(reads, m)
+			continue
+		case middleware.StartSession, *middleware.StartSession:
+			afterSession = len(ordered) + 1
+		}
+		ordered = append(ordered, m)
+	}
+
+	if afterSession == 0 || len(reads) == 0 {
+		return stack
+	}
+
+	return slices.Insert(ordered, afterSession, reads...)
 }
 
 // storeConnection returns the database that a session or cache store keeps
