@@ -225,7 +225,7 @@ To call TypeSafe's Jev classification models directly, set `TYPESAFE_API_KEY` an
 ```env
 AI_CLASSIFICATION_PROVIDER=typesafe
 TYPESAFE_API_KEY=your-api-key
-TYPESAFE_CLASSIFICATION_MODEL=jev-1.14
+TYPESAFE_CLASSIFICATION_MODEL=jev-1.14.0
 ```
 
 You may set `TYPESAFE_URL` to target a custom base URL. TypeSafe is a classification provider and does not support text generation or embeddings.
@@ -295,7 +295,7 @@ Providers that support [classification](#classification) define a default decisi
 | Provider | Model |
 | --- | --- |
 | Laravel Cloud | `cloudflare/clef-2` |
-| TypeSafe | `jev-1.14` |
+| TypeSafe | `jev-1.14.0` |
 | Gemini | `gemini-decision-2` |
 
 </div>
@@ -2235,7 +2235,7 @@ Because `ai.Embedding`, `ai.EmbeddingResponse`, and `ai.EmbeddingsResponse` seri
 
 When your application needs fast routing, spam filtering, moderation, or triage decisions, prompting a chat model and parsing prose adds latency and fragility. Classification models evaluate text, structured JSON, or images against typed questions and return calibrated probabilities directly.
 
-Laravel routes classification calls through `laravel-cloud` (`cloudflare/clef-2`) by default, and also supports TypeSafe (`jev-1.14`) and Google Gemini (`gemini-decision-2`).
+Laravel routes classification calls through `laravel-cloud` (`cloudflare/clef-2`) by default, and also supports TypeSafe (`jev-1.14.0`) and Google Gemini (`gemini-decision-2`).
 
 <a name="yes-no-decisions"></a>
 ### Yes / no decisions

@@ -173,7 +173,7 @@ func defaultAIConfig() config.AI {
 		},
 		TypeSafe: config.AITypeSafe{
 			BaseURL:             "https://api.typesafe.ai/v1",
-			ClassificationModel: "jev-1.14",
+			ClassificationModel: "jev-1.14.0",
 		},
 		Ollama: config.AIOpenAICompatible{
 			BaseURL:        "http://localhost:11434/v1",
